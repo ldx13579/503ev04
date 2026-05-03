@@ -15,6 +15,8 @@ static volatile int32_t encoder_b_count = 0;
 /* Current Motor States */
 static float current_speed_a = 0.0f;
 static float current_speed_b = 0.0f;
+static float raw_speed_a = 0.0f;      /* Raw signed speed value */
+static float raw_speed_b = 0.0f;      /* Raw signed speed value */
 static MotorDirection current_dir_a = MOTOR_STOP;
 static MotorDirection current_dir_b = MOTOR_STOP;
 
@@ -71,40 +73,46 @@ void Motor_SetSpeed(float speed_a, float speed_b)
 {
     MotorDirection dir_a = MOTOR_FORWARD;
     MotorDirection dir_b = MOTOR_FORWARD;
+    float abs_speed_a = speed_a;
+    float abs_speed_b = speed_b;
+    
+    /* Save raw signed speed values first */
+    raw_speed_a = speed_a;
+    raw_speed_b = speed_b;
     
     /* Handle negative speeds (reverse direction) */
     if (speed_a < 0.0f)
     {
         dir_a = MOTOR_BACKWARD;
-        speed_a = -speed_a;
+        abs_speed_a = -speed_a;
     }
     
     if (speed_b < 0.0f)
     {
         dir_b = MOTOR_BACKWARD;
-        speed_b = -speed_b;
+        abs_speed_b = -speed_b;
     }
     
     /* Clamp speed to valid range */
-    if (speed_a > MOTOR_MAX_SPEED) speed_a = MOTOR_MAX_SPEED;
-    if (speed_a < MOTOR_MIN_SPEED) speed_a = MOTOR_MIN_SPEED;
-    if (speed_b > MOTOR_MAX_SPEED) speed_b = MOTOR_MAX_SPEED;
-    if (speed_b < MOTOR_MIN_SPEED) speed_b = MOTOR_MIN_SPEED;
+    if (abs_speed_a > MOTOR_MAX_SPEED) abs_speed_a = MOTOR_MAX_SPEED;
+    if (abs_speed_a < MOTOR_MIN_SPEED) abs_speed_a = MOTOR_MIN_SPEED;
+    if (abs_speed_b > MOTOR_MAX_SPEED) abs_speed_b = MOTOR_MAX_SPEED;
+    if (abs_speed_b < MOTOR_MIN_SPEED) abs_speed_b = MOTOR_MIN_SPEED;
     
     /* Set direction */
     Motor_SetDirection(dir_a, dir_b);
     
     /* Calculate PWM values */
-    uint16_t pwm_a = (uint16_t)((speed_a / MOTOR_MAX_SPEED) * MOTOR_PWM_MAX);
-    uint16_t pwm_b = (uint16_t)((speed_b / MOTOR_MAX_SPEED) * MOTOR_PWM_MAX);
+    uint16_t pwm_a = (uint16_t)((abs_speed_a / MOTOR_MAX_SPEED) * MOTOR_PWM_MAX);
+    uint16_t pwm_b = (uint16_t)((abs_speed_b / MOTOR_MAX_SPEED) * MOTOR_PWM_MAX);
     
     /* Set PWM */
     Motor_SetPWM(1, pwm_a);
     Motor_SetPWM(2, pwm_b);
     
     /* Save current state */
-    current_speed_a = speed_a;
-    current_speed_b = speed_b;
+    current_speed_a = abs_speed_a;
+    current_speed_b = abs_speed_b;
 }
 
 /**
@@ -295,12 +303,12 @@ void Motor_ResetEncoders(void)
 /* These would be called from EXTI interrupt handlers */
 void Motor_EncoderA_ISR(void)
 {
-    /* Update encoder count based on direction */
-    if (current_dir_a == MOTOR_FORWARD)
+    /* Update encoder count based on raw speed sign (avoids direction variable lag) */
+    if (raw_speed_a > 0.0f)
     {
         encoder_a_count++;
     }
-    else if (current_dir_a == MOTOR_BACKWARD)
+    else if (raw_speed_a < 0.0f)
     {
         encoder_a_count--;
     }
@@ -308,12 +316,12 @@ void Motor_EncoderA_ISR(void)
 
 void Motor_EncoderB_ISR(void)
 {
-    /* Update encoder count based on direction */
-    if (current_dir_b == MOTOR_FORWARD)
+    /* Update encoder count based on raw speed sign (avoids direction variable lag) */
+    if (raw_speed_b > 0.0f)
     {
         encoder_b_count++;
     }
-    else if (current_dir_b == MOTOR_BACKWARD)
+    else if (raw_speed_b < 0.0f)
     {
         encoder_b_count--;
     }

@@ -4,6 +4,7 @@
  */
 
 #include "bluetooth.h"
+#include "motor_control.h"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -196,6 +197,7 @@ bool Bluetooth_IsConnected(void)
 void Bluetooth_ProcessCommand(uint8_t *command)
 {
     char response[64];
+    bool valid_command = false;
     
     /* Remove trailing whitespace and newlines */
     char *cmd = (char*)command;
@@ -203,41 +205,66 @@ void Bluetooth_ProcessCommand(uint8_t *command)
     /* PING command */
     if (strncmp(cmd, BT_CMD_PING, 4) == 0)
     {
+        valid_command = true;
         Bluetooth_SendString((uint8_t*)BT_RESP_ACK);
     }
     /* GET_COUNT command */
     else if (strncmp(cmd, BT_CMD_GET_COUNT, 9) == 0)
     {
+        valid_command = true;
         sprintf(response, "COUNT:%d\r\n", ball_count);
         Bluetooth_SendString((uint8_t*)response);
     }
     /* GET_STATUS command */
     else if (strncmp(cmd, BT_CMD_GET_STATUS, 10) == 0)
     {
+        valid_command = true;
         Bluetooth_SendStatus(robot_status, ball_count);
     }
     /* RESET command */
     else if (strncmp(cmd, BT_CMD_RESET, 5) == 0)
     {
+        valid_command = true;
+        
+        /* Stop motors */
+        Motor_Stop();
+        
+        /* Reset encoder counts */
+        Motor_ResetEncoders();
+        
+        /* Reset ball count */
         ball_count = 0;
+        
+        /* Reset robot status to idle */
+        robot_status = STATUS_IDLE;
+        
         Bluetooth_SendString((uint8_t*)BT_RESP_OK);
     }
     /* START command */
     else if (strncmp(cmd, BT_CMD_START, 5) == 0)
     {
+        valid_command = true;
         robot_status = STATUS_SEARCHING;
         Bluetooth_SendString((uint8_t*)BT_RESP_OK);
     }
     /* STOP command */
     else if (strncmp(cmd, BT_CMD_STOP, 4) == 0)
     {
+        valid_command = true;
         robot_status = STATUS_IDLE;
+        Motor_Stop();
         Bluetooth_SendString((uint8_t*)BT_RESP_OK);
     }
     /* Unknown command */
     else
     {
         Bluetooth_SendString((uint8_t*)BT_RESP_ERROR);
+    }
+    
+    /* Set connected flag when valid command received */
+    if (valid_command)
+    {
+        bt_connected = true;
     }
 }
 
@@ -253,9 +280,6 @@ void Bluetooth_IRQHandler(void)
     
     /* Get received character from buffer */
     received_char = bt_rx_buffer[bt_rx_head];
-    
-    /* Echo character back (for debugging) */
-    HAL_UART_Transmit(&huart2, &received_char, 1, 10);
     
     /* Check for end of line */
     if (received_char == '\r' || received_char == '\n')
